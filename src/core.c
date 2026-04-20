@@ -329,7 +329,7 @@ struct rebx_force* rebx_load_force(struct rebx_extras* const rebx, const char* n
         force->update_accelerations = rebx_gr_potential;
         force->force_type = REBX_FORCE_POS;
     }
-    else if (strcmp(name, "radiation_forces") == 0){
+    else if (strcmp(name, "radiation_forces") == 0){ 
         force->update_accelerations = rebx_radiation_forces;
         force->force_type = REBX_FORCE_VEL;
     }
@@ -986,9 +986,9 @@ void rebx_reset_accelerations(struct reb_particle* const ps, const int N){
 }
 
 void rebx_additional_forces(struct reb_simulation* sim){
-    if(sim->N_var != 0){
-        reb_simulation_warning(sim, "REBOUNDx: Variational particles have been added to the simulation but are not implemented in REBOUNDx and will not be evolved self-consistently.");
-    }
+    // if(sim->N_var != 0){
+    //     reb_simulation_warning(sim, "REBOUNDx: Variational particles have been added to the simulation but are not implemented in REBOUNDx and will not be evolved self-consistently.");
+    // }
     struct rebx_extras* rebx = sim->extras;
     struct rebx_node* current = rebx->additional_forces;
     while(current != NULL){

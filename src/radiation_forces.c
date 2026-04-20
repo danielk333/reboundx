@@ -66,11 +66,88 @@
 #include <stdlib.h>
 #include "reboundx.h"
 
-static void rebx_calculate_radiation_forces(struct rebx_extras* const rebx, struct reb_simulation* const sim, const double c, const int source_index, struct reb_particle* const particles, const int N){
+static void rebx_add_radiation_forces_variational(struct reb_simulation* const sim, const double c, const int source_index, const int target_index, struct reb_particle* const particles, const int N_real, const double dx, const double dy, const double dz, const double dvx, const double dvy, const double dvz, const double dr, const double rdot, const double a_rad){
+    if ((sim->N_var == 0) || (sim->N_var_config == 0 || sim->var_config == NULL)){
+        return;
+    }
+
+    const double invdr = 1./dr; 
+    const double rhatx = dx*invdr;
+    const double rhaty = dy*invdr;
+    const double rhatz = dz*invdr;
+
+    // a = A*B = A(C*rhat - dv/c)
+    const double A = a_rad;
+    const double C = 1. - rdot/c;
+    const double Bx = C*rhatx - dvx/c;
+    const double By = C*rhaty - dvy/c;
+    const double Bz = C*rhatz - dvz/c;
+
+    for (unsigned int v=0; v<sim->N_var_config; v++){
+        const struct reb_variational_configuration* const vc = &sim->var_config[v];
+        if (vc->order != 1){
+            continue;
+        }
+    
+        struct reb_particle* const particles_var1 = particles + vc->index; 
+
+        struct reb_particle* pvar = NULL;
+        double ddx, ddy, ddz, ddvx, ddvy, ddvz;
+
+        if (vc->testparticle == -1){
+            pvar = &particles_var1[target_index];
+            ddx = particles_var1[target_index].x - particles_var1[source_index].x;
+            ddy = particles_var1[target_index].y - particles_var1[source_index].y;
+            ddz = particles_var1[target_index].z - particles_var1[source_index].z;
+            ddvx = particles_var1[target_index].vx - particles_var1[source_index].vx;
+            ddvy = particles_var1[target_index].vy - particles_var1[source_index].vy;
+            ddvz = particles_var1[target_index].vz - particles_var1[source_index].vz;
+        } else {
+            const int i = vc->testparticle;
+            if (target_index != i){
+                continue;
+            }
+            pvar = &particles_var1[0];
+            ddx = particles_var1[0].x;
+            ddy = particles_var1[0].y;
+            ddz = particles_var1[0].z;
+            ddvx = particles_var1[0].vx;
+            ddvy = particles_var1[0].vy;
+            ddvz = particles_var1[0].vz;
+        }
+        
+        const double dr_scalar = (dx*ddx + dy*ddy + dz*ddz)*invdr; // rhat*ddr
+
+        // dA = -2A/dr * ddr
+        const double dA = -2.*A*dr_scalar*invdr;
+
+        // dC = -1/c drdot = -1/c * ((dv * ddr + dr * ddv)/r - rdot ddr/dr)
+        const double v_dot_dr = dvx*ddx + dvy*ddy + dvz*ddz; // dv * ddr
+        const double r_dot_dv = dx*ddvx + dy*ddvy + dz*ddvz; // dr * ddv
+        const double drdot = (v_dot_dr + r_dot_dv)*invdr - rdot*dr_scalar*invdr;
+        const double dC = -drdot/c;
+
+        // dB = dC*rhat + C*drhat - ddv/c
+        const double drhatx = (ddx - rhatx*dr_scalar)*invdr; 
+        const double drhaty = (ddy - rhaty*dr_scalar)*invdr;
+        const double drhatz = (ddz - rhatz*dr_scalar)*invdr;
+
+        const double dBx = dC*rhatx + C*drhatx - ddvx/c;
+        const double dBy = dC*rhaty + C*drhaty - ddvy/c;
+        const double dBz = dC*rhatz + C*drhatz - ddvz/c;
+
+        // da = dA*B + A*dB
+        pvar->ax += dA*Bx + A*dBx;
+        pvar->ay += dA*By + A*dBy;
+        pvar->az += dA*Bz + A*dBz;
+    }
+}
+
+static void rebx_calculate_radiation_forces(struct rebx_extras* const rebx, struct reb_simulation* const sim, const double c, const int source_index, struct reb_particle* const particles, const int N_real){
     const struct reb_particle source = particles[source_index];
     const double mu = sim->G*source.m;
 
-    for (int i=0;i<N;i++){
+    for (int i=0;i<N_real;i++){
         
         if(i == source_index) continue;
         
@@ -94,6 +171,9 @@ static void rebx_calculate_radiation_forces(struct rebx_extras* const rebx, stru
         particles[i].ax += a_rad*((1.-rdot/c)*dx/dr - dvx/c);
         particles[i].ay += a_rad*((1.-rdot/c)*dy/dr - dvy/c);
         particles[i].az += a_rad*((1.-rdot/c)*dz/dr - dvz/c);
+
+        // First order variational equations
+        rebx_add_radiation_forces_variational(sim, c, source_index, i, particles, N_real, dx, dy, dz, dvx, dvy, dvz, dr, rdot, a_rad);
 	}
 }
 
